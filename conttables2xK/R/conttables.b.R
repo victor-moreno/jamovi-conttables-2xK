@@ -286,6 +286,9 @@ contTablesClass <- R6::R6Class(
             gamma$getColumn('cil')$setSuperTitle(ciText)
             gamma$getColumn('ciu')$setSuperTitle(ciText)
 
+            if (self$options$ci && self$options$hypothesis != 'different')
+                odds$setNote('oneSided', .('Confidence intervals are one-sided, following the hypothesis'))
+
             private$.initPostHocTable(data=data)
             private$.initBarPlot()
         },
@@ -563,7 +566,7 @@ contTablesClass <- R6::R6Class(
                 if (inherits(fish, 'htest') && all(dim(mat) == 2) && hypothesis != "different")
                     chiSq$addFootnote(rowNo=othRowNo, 'p[fisher]', hypothesisTested)
 
-                if (MCpsimul)
+                if (MCpsimul && inherits(fish, 'htest'))
                     chiSq$addFootnote(rowNo=othRowNo, 'p[fisher]', .('Monte Carlo simulation'))
 
                 values <- list(
@@ -646,6 +649,21 @@ contTablesClass <- R6::R6Class(
                         successCol <- g + 1
                         sub <- matOriented[, c(successCol, 1), drop=FALSE]
 
+                        # nothing to compare when a group is empty (as can
+                        # happen in one layer): prop.test() would stop, and
+                        # take the other layers' results with it
+                        if (any(rowTotals == 0)) {
+                            odds$setRow(rowNo=oddsRowNo, values=list(
+                                `v[dp]`=NaN, `cil[dp]`='', `ciu[dp]`='',
+                                `v[lo]`=NaN, `cil[lo]`='', `ciu[lo]`='',
+                                `v[o]`=NaN, `cil[o]`='', `ciu[o]`='',
+                                `v[rr]`=NaN, `cil[rr]`='', `ciu[rr]`=''))
+                            for (col in c('v[dp]', 'v[lo]', 'v[o]', 'v[rr]'))
+                                odds$addFootnote(rowNo=oddsRowNo, col, .('One of the compared groups has no observations'))
+                            oddsRowNo <- oddsRowNo + 1
+                            next
+                        }
+
                         successG1 <- matOriented[1, successCol]
                         successG2 <- matOriented[2, successCol]
                         virtualMat <- matrix(
@@ -655,8 +673,14 @@ contTablesClass <- R6::R6Class(
 
                         dpG  <- private$.diffProp(virtualMat, Ha)
                         lorG <- vcd::loddsratio(sub)
-                        ciG  <- confint(lorG, level=ciWidth)
-                        rrG  <- private$.relativeRisk(virtualMat)
+                        # one-sided like the difference in proportions: the
+                        # limit of a two-sided interval at 2 * level - 1
+                        ciG  <- confint(lorG, level=if (Ha == 'two.sided') ciWidth else 2 * ciWidth - 1)
+                        if (Ha == 'greater')
+                            ciG[2] <- Inf
+                        else if (Ha == 'less')
+                            ciG[1] <- -Inf
+                        rrG  <- private$.relativeRisk(virtualMat, Ha)
 
                         odds$setRow(rowNo=oddsRowNo, values=list(
                             `v[dp]`=dpG$dp,
@@ -697,6 +721,8 @@ contTablesClass <- R6::R6Class(
                             odds$addFootnote(rowNo=oddsRowNo, 'v[lo]', .('Haldane-Anscombe correction applied'))
                             odds$addFootnote(rowNo=oddsRowNo, 'v[o]', .('Haldane-Anscombe correction applied'))
                         }
+                        if (rrG$corrected)
+                            odds$addFootnote(rowNo=oddsRowNo, 'v[rr]', .('Haldane-Anscombe correction applied'))
 
                         oddsRowNo <- oddsRowNo + 1
                     }
@@ -1295,15 +1321,20 @@ contTablesClass <- R6::R6Class(
                         p.value=prtest$p.value, statistic=prtest$statistic))
 
         },
-        .relativeRisk = function(mat) {
+        .relativeRisk = function(mat, Ha) {
 
             # https://en.wikipedia.org/wiki/Relative_risk#Tests
             # `mat` must already be an oriented 2x2 table (see .orient()):
             # rows = compared groups, columns = the two outcome categories
 
-            ciWidth <- self$options$ciWidth
-            tail <- (100 - ciWidth) / 200
-            z <- qnorm(tail, lower.tail = FALSE)
+            level <- self$options$ciWidth / 100
+            z <- qnorm(if (Ha == 'two.sided') (1 + level) / 2 else level)
+
+            # a group without events leaves the log ratio, or its standard
+            # error, infinite: correct as the odds ratio is
+            corrected <- mat[1,1] == 0 || mat[2,1] == 0
+            if (corrected)
+                mat <- mat + 0.5
 
             a <- mat[1,1]
             b <- mat[1,2]
@@ -1315,12 +1346,12 @@ contTablesClass <- R6::R6Class(
 
             m <- log(p1 / p2)
             s <- sqrt((b / (a*(a+b))) + (d / (c*(c+d))))
-            lower <- exp(m - z*s)
-            upper <- exp(m + z*s)
+            lower <- if (Ha == 'less') 0 else exp(m - z*s)
+            upper <- if (Ha == 'greater') Inf else exp(m + z*s)
 
             rr <- p1 / p2
 
-            return(list(rr=rr, lower=lower, upper=upper))
+            return(list(rr=rr, lower=lower, upper=upper, corrected=corrected))
 
         },
         .sourcifyOption = function(option) {

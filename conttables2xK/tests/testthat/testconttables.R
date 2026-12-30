@@ -456,3 +456,46 @@ testthat::test_that("comparative measures stay unavailable for RxC tables where 
     testthat::expect_equal(1, nrow(odds))
     testthat::expect_true(is.nan(odds[['v[dp]']]))
 })
+
+testthat::test_that("an empty group in one layer leaves the other layers' results", {
+
+    data <- expand.grid(g=factor(c("a", "b")), o=factor(c("no", "yes")), s=factor(c("s1", "s2")))
+    data$n <- c(20, 10, 8, 15, 12, 0, 9, 0)
+    odds <- conttables2xK::contTables(
+        data=data, rows="g", cols="o", counts="n", layers="s",
+        diffProp=TRUE, logOdds=TRUE, odds=TRUE, relRisk=TRUE)$odds$asDF
+
+    testthat::expect_equal(odds[["v[o]"]][c(1, 3)], c((20 * 15) / (10 * 8), (32 * 15) / (10 * 17)))
+    testthat::expect_true(all(is.nan(unlist(odds[2, c("v[dp]", "v[lo]", "v[o]", "v[rr]")]))))
+})
+
+testthat::test_that("relative risk with a group without events is corrected", {
+
+    data <- expand.grid(g=factor(c("a", "b")), o=factor(c("no", "yes")))
+    data$n <- c(20, 10, 0, 8)
+    odds <- conttables2xK::contTables(data=data, rows="g", cols="o", counts="n", relRisk=TRUE)$odds$asDF
+    rr <- (8.5 / 19) / (0.5 / 21)
+    se <- sqrt(1 / 8.5 - 1 / 19 + 1 / 0.5 - 1 / 21)
+    testthat::expect_equal(odds[["v[rr]"]], rr)
+    testthat::expect_equal(c(odds[["cil[rr]"]], odds[["ciu[rr]"]]), rr * exp(c(-1, 1) * qnorm(.975) * se))
+})
+
+testthat::test_that("a directional hypothesis makes every interval one-sided", {
+
+    data <- expand.grid(g=factor(c("a", "b")), o=factor(c("no", "yes")))
+    data$n <- c(20, 10, 8, 15)
+    get <- function(hypothesis, ciWidth) conttables2xK::contTables(
+        data=data, rows="g", cols="o", counts="n", hypothesis=hypothesis, ciWidth=ciWidth,
+        diffProp=TRUE, logOdds=TRUE, odds=TRUE, relRisk=TRUE)$odds$asDF
+    two <- get("different", 90)
+    up <- get("oneGreater", 95)
+    down <- get("twoGreater", 95)
+    for (m in c("dp", "lo", "o", "rr")) {
+        lower <- paste0("cil[", m, "]")
+        upper <- paste0("ciu[", m, "]")
+        testthat::expect_equal(up[[lower]], two[[lower]])
+        testthat::expect_equal(down[[upper]], two[[upper]])
+    }
+    testthat::expect_equal(unlist(up[c("ciu[dp]", "ciu[lo]", "ciu[o]", "ciu[rr]")], use.names=FALSE), c(1, Inf, Inf, Inf))
+    testthat::expect_equal(unlist(down[c("cil[dp]", "cil[lo]", "cil[o]", "cil[rr]")], use.names=FALSE), c(-1, -Inf, 0, 0))
+})

@@ -529,7 +529,8 @@ contTablesResults <- if (requireNamespace("jmvcore", quietly=TRUE)) R6::R6Class(
                     "counts",
                     "layers",
                     "ciWidth",
-                    "compare"),
+                    "compare",
+                    "hypothesis"),
                 columns=list(
                     list(
                         `name`="t[dp]", 

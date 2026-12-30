@@ -37,6 +37,14 @@ level.
 The Comparative Measures table footnotes this convention on every row ("Reference is the first
 category, for rows and columns"; "Denominator is the row/column total" on the RR/DP cells).
 
+Other differences from jmv:
+
+- With a directional hypothesis, the confidence intervals of **all** the comparative measures are
+  one-sided (jmv: only the difference in proportions), and a note says so.
+- Relative risk with a group without events uses the Haldane-Anscombe correction (add 0.5 to each
+  cell), as the odds ratio does, with a footnote.
+- When a compared group is empty in one layer, only that layer's measures are left out.
+
 ## Installation (sideload)
 
 Prebuilt `.jmo` files are attached to the [Releases](../../releases) page — four per version,
